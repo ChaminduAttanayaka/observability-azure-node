@@ -1,0 +1,641 @@
+rbac:
+  create: true
+
+serviceAccounts:
+  server:
+    create: true
+    name: ""
+
+server:
+  enabled: true
+  name: server
+
+  strategy:
+    type: Recreate
+
+  statefulSet:
+    enabled: true
+    podManagementPolicy: OrderedReady
+    pvcDeleteOnStsDelete: false
+    pvcDeleteOnStsScale: false
+
+  replicaCount: 2
+
+  podLabels: {}
+
+  podAnnotations: {}
+
+  resources:
+    requests:
+      cpu: 250m
+      memory: 1Gi
+    limits:
+      cpu: 1
+      memory: 2Gi
+
+  persistentVolume:
+    enabled: true
+    accessModes:
+      - ReadWriteMany
+    size: 20Gi
+    storageClass: managed-csi
+    mountPath: /data
+
+  retention: "30d"
+
+  service:
+    enabled: true
+    type: ClusterIP
+    servicePort: 80
+
+  ingress:
+    enabled: false
+
+  extraFlags:
+    - web.enable-lifecycle
+    - storage.tsdb.wal-compression
+
+  securityContext:
+    runAsUser: 65534
+    runAsNonRoot: true
+    runAsGroup: 65534
+    fsGroup: 65534
+
+  serverFiles:
+    recording_rules.yml: {}
+
+    alerting_rules.yml:
+      groups:
+        - name: Availability
+          rules:
+            - alert: DeploymentPodAvailabilityIsBelow50Percent
+              expr: |
+                (
+                  (kube_deployment_status_replicas_unavailable / kube_deployment_spec_replicas) * 100 > 50
+                )
+                and
+                (
+                  (kube_deployment_status_replicas_unavailable / kube_deployment_spec_replicas) * 100 < 75
+                )
+              for: 1m
+              labels:
+                severity: high
+              annotations:
+                summary: Deployment {{ $labels.deployment }} has degraded
+                description: '{{ $labels.deployment }} in namespace {{ $labels.namespace }} is running below 50% of capacity for last 1 minute'
+
+            - alert: DeploymentPodAvailabilityIsBelow0Percent
+              expr: |
+                ((kube_deployment_status_replicas_unavailable / kube_deployment_spec_replicas) * 100) >= 90
+              for: 1m
+              labels:
+                severity: critical
+              annotations:
+                summary: Deployment {{ $labels.deployment }} has 0% of the desired replicas
+                description: '{{ $labels.deployment }} in namespace {{ $labels.namespace }} is running below 25% of capacity for last 1 minute'
+
+        - name: ContainerMetrics
+          rules:
+            - alert: ContainerCpuUsageHigh
+              expr: |
+                (
+                  sum(rate(container_cpu_usage_seconds_total{container!="",container!="POD"}[3m])) by (container, pod) * 100 > 75
+                )
+                and
+                (
+                  sum(rate(container_cpu_usage_seconds_total{container!="",container!="POD"}[3m])) by (container, pod) * 100 < 85
+                )
+              for: 5m
+              labels:
+                severity: high
+              annotations:
+                summary: 'Container CPU Usage is high. Container: {{ $labels.container }} Pod: {{ $labels.pod }}'
+                description: |-
+                  Container CPU usage is above 75%
+                    VALUE = {{ $value }}
+                   Container {{ $labels.container }} of {{ $labels.pod }} pod
+
+            - alert: ContainerCpuUsageCritical
+              expr: |
+                sum(rate(container_cpu_usage_seconds_total{container!="",container!="POD"}[3m])) by (container, pod) * 100 >= 85
+              for: 5m
+              labels:
+                severity: critical
+              annotations:
+                summary: 'Container CPU Usage is critical. Container: {{ $labels.container }} Pod: {{ $labels.pod }}'
+                description: |-
+                  Container CPU usage is above 85%
+                    VALUE = {{ $value }}
+                   Container {{ $labels.container }} of {{ $labels.pod }} pod
+
+            - alert: ContainerMemoryUsageHigh
+              expr: |
+                (
+                  (container_memory_usage_bytes{container!="",container!="POD"} / container_spec_memory_limit_bytes{container!="",container!="POD"} * 100) > 75
+                )
+                and
+                (
+                  (container_memory_usage_bytes{container!="",container!="POD"} / container_spec_memory_limit_bytes{container!="",container!="POD"} * 100) < 85
+                )
+                and on(container, pod)
+                (container_spec_memory_limit_bytes{container!="",container!="POD"} > 0)
+              for: 5m
+              labels:
+                severity: high
+              annotations:
+                summary: 'Container Memory Usage is high. Container: {{ $labels.container }} Pod: {{ $labels.pod }}'
+                description: |-
+                  Container memory usage is above 75%
+                    VALUE = {{ $value }}
+                   Container {{ $labels.container }} of {{ $labels.pod }} pod
+
+            - alert: ContainerMemoryUsageCritical
+              expr: |
+                (
+                  (container_memory_usage_bytes{container!="",container!="POD"} / container_spec_memory_limit_bytes{container!="",container!="POD"} * 100) >= 85
+                )
+                and on(container, pod)
+                (container_spec_memory_limit_bytes{container!="",container!="POD"} > 0)
+              for: 5m
+              labels:
+                severity: critical
+              annotations:
+                summary: 'Container Memory Usage is critical. Container: {{ $labels.container }} Pod: {{ $labels.pod }}'
+                description: |-
+                  Container memory usage is above 85%
+                    VALUE = {{ $value }}
+                   Container {{ $labels.container }} of {{ $labels.pod }} pod
+
+            - alert: ContainerHighThrottleRateHigh
+              expr: |
+                (
+                  rate(container_cpu_cfs_throttled_seconds_total{container!="",container!="POD"}[3m]) > 0.75
+                )
+                and
+                (
+                  rate(container_cpu_cfs_throttled_seconds_total{container!="",container!="POD"}[3m]) < 0.9
+                )
+              for: 5m
+              labels:
+                severity: high
+              annotations:
+                summary: 'Container Throttling. Container: {{ $labels.container }} Pod: {{ $labels.pod }}'
+                description: |-
+                  Container is being throttled
+                    VALUE = {{ $value }}
+                   Container {{ $labels.container }} of {{ $labels.pod }} pod
+
+            - alert: ContainerHighThrottleRateCritical
+              expr: |
+                rate(container_cpu_cfs_throttled_seconds_total{container!="",container!="POD"}[3m]) > 0.9
+              for: 5m
+              labels:
+                severity: critical
+              annotations:
+                summary: 'Container Throttling. Container: {{ $labels.container }} Pod: {{ $labels.pod }}'
+                description: |-
+                  Container is being throttled
+                    VALUE = {{ $value }}
+                   Container {{ $labels.container }} of {{ $labels.pod }} pod
+
+        - name: JvmMetrics
+          rules:
+            - alert: JvmHeapMemoryUsageHigh
+              expr: |
+                ((jvm_memory_bytes_used / jvm_memory_bytes_max) * 100) > 80
+              for: 5m
+              labels:
+                severity: high
+              annotations:
+                summary: 'JVM Heap Memory Usage is High. Deployment: {{ $labels.deployment }} Pod: {{ $labels.kubernetes_pod_name }}'
+                description: |-
+                  JVM heap memory usage is above 80%
+                    VALUE = {{ $value }}
+                  Deployment: {{ $labels.deployment }}
+                  Pod {{ $labels.kubernetes_pod_name }}
+
+            - alert: JvmThreadDeadlocked
+              expr: |
+                jvm_threads_deadlocked > 0
+              for: 5m
+              labels:
+                severity: critical
+              annotations:
+                summary: 'JVM has a thread deadlock. Deployment: {{ $labels.deployment }} Pod: {{ $labels.kubernetes_pod_name }}'
+                description: |-
+                  JVM has a thread deadlock
+                    VALUE = {{ $value }}
+                   Deployment: {{ $labels.deployment }}
+                   Pod {{ $labels.kubernetes_pod_name }}
+
+        - name: NodeMetrics
+          rules:
+            - alert: NodeCPUUsageHigh
+              expr: |
+                (
+                  100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 75
+                )
+                and
+                (
+                  100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) < 85
+                )
+              for: 5m
+              labels:
+                severity: high
+              annotations:
+                summary: 'Node CPU Usage is High. instance: {{ $labels.instance }}'
+                description: |-
+                  Node CPU usage is above 75%
+                    VALUE = {{ $value }}
+                  instance {{ $labels.instance }}
+
+            - alert: NodeCPUUsageCritical
+              expr: |
+                100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) >= 85
+              for: 5m
+              labels:
+                severity: critical
+              annotations:
+                summary: 'Node CPU Usage is Critical. instance: {{ $labels.instance }}'
+                description: |-
+                  Node CPU usage is above 85%
+                    VALUE = {{ $value }}
+                  instance {{ $labels.instance }}
+
+            - alert: NodeMemoryUsageHigh
+              expr: |
+                (
+                  ((1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100) > 75
+                )
+                and
+                (
+                  ((1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100) < 85
+                )
+              for: 5m
+              labels:
+                severity: high
+              annotations:
+                summary: 'Node Memory Usage is High. instance: {{ $labels.instance }}'
+                description: |-
+                  Node memory usage is above 75%
+                    VALUE = {{ $value }}
+                  instance {{ $labels.instance }}
+
+            - alert: NodeMemoryUsageCritical
+              expr: |
+                ((1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100) >= 85
+              for: 5m
+              labels:
+                severity: critical
+              annotations:
+                summary: 'Node Memory Usage is Critical. instance: {{ $labels.instance }}'
+                description: |-
+                  Node memory usage is above 85%
+                    VALUE = {{ $value }}
+                  instance {{ $labels.instance }}
+
+    prometheus.yml:
+      global:
+        scrape_interval: 1m
+        scrape_timeout: 10s
+        evaluation_interval: 1m
+        external_labels:
+          cluster: aks-cluster
+          replica: $(POD_NAME)
+
+      rule_files:
+        - /etc/config/recording_rules.yml
+        - /etc/config/alerting_rules.yml
+        - /etc/config/rules
+        - /etc/config/alerts
+
+      alerting:
+        alert_relabel_configs:
+          - action: labeldrop
+            regex: replica
+        alertmanagers:
+          - kubernetes_sd_configs:
+              - role: pod
+            tls_config:
+              ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+            bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+            relabel_configs:
+              - source_labels: [__meta_kubernetes_namespace]
+                regex: observability
+                action: keep
+              - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_instance]
+                regex: prometheus
+                action: keep
+              - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+                regex: alertmanager
+                action: keep
+              - source_labels: [__meta_kubernetes_pod_container_port_number]
+                regex: "9093"
+                action: keep
+
+      scrape_configs:
+        - job_name: prometheus
+          static_configs:
+            - targets:
+                - localhost:9090
+
+        - job_name: kubernetes-apiservers
+          bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+          kubernetes_sd_configs:
+            - role: endpoints
+          relabel_configs:
+            - action: keep
+              regex: default;kubernetes;https
+              source_labels:
+                - __meta_kubernetes_namespace
+                - __meta_kubernetes_service_name
+                - __meta_kubernetes_endpoint_port_name
+          scheme: https
+          tls_config:
+            ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+
+        - job_name: kubernetes-nodes
+          bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+          kubernetes_sd_configs:
+            - role: node
+          relabel_configs:
+            - action: labelmap
+              regex: __meta_kubernetes_node_label_(.+)
+            - replacement: kubernetes.default.svc:443
+              target_label: __address__
+            - regex: (.+)
+              replacement: /api/v1/nodes/$1/proxy/metrics
+              source_labels:
+                - __meta_kubernetes_node_name
+              target_label: __metrics_path__
+          scheme: https
+          tls_config:
+            ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+
+        - job_name: kubernetes-nodes-cadvisor
+          bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+          kubernetes_sd_configs:
+            - role: node
+          relabel_configs:
+            - action: labelmap
+              regex: __meta_kubernetes_node_label_(.+)
+            - replacement: kubernetes.default.svc:443
+              target_label: __address__
+            - regex: (.+)
+              replacement: /api/v1/nodes/$1/proxy/metrics/cadvisor
+              source_labels:
+                - __meta_kubernetes_node_name
+              target_label: __metrics_path__
+          scheme: https
+          tls_config:
+            ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+
+        - job_name: kubernetes-service-endpoints
+          honor_labels: true
+          kubernetes_sd_configs:
+            - role: endpoints
+          relabel_configs:
+            - action: keep
+              regex: true
+              source_labels:
+                - __meta_kubernetes_service_annotation_prometheus_io_scrape
+            - action: drop
+              regex: true
+              source_labels:
+                - __meta_kubernetes_service_annotation_prometheus_io_scrape_slow
+            - action: replace
+              regex: (https?)
+              source_labels:
+                - __meta_kubernetes_service_annotation_prometheus_io_scheme
+              target_label: __scheme__
+            - action: replace
+              regex: (.+)
+              source_labels:
+                - __meta_kubernetes_service_annotation_prometheus_io_path
+              target_label: __metrics_path__
+            - action: replace
+              regex: (.+?)(?::\\d+)?;(\\d+)
+              replacement: $1:$2
+              source_labels:
+                - __address__
+                - __meta_kubernetes_service_annotation_prometheus_io_port
+              target_label: __address__
+            - action: labelmap
+              regex: __meta_kubernetes_service_annotation_prometheus_io_param_(.+)
+              replacement: __param_$1
+            - action: labelmap
+              regex: __meta_kubernetes_service_label_(.+)
+            - action: replace
+              source_labels:
+                - __meta_kubernetes_namespace
+              target_label: namespace
+            - action: replace
+              source_labels:
+                - __meta_kubernetes_service_name
+              target_label: service
+            - action: replace
+              source_labels:
+                - __meta_kubernetes_pod_node_name
+              target_label: node
+
+        - job_name: kubernetes-service-endpoints-slow
+          honor_labels: true
+          kubernetes_sd_configs:
+            - role: endpoints
+          relabel_configs:
+            - action: keep
+              regex: true
+              source_labels:
+                - __meta_kubernetes_service_annotation_prometheus_io_scrape_slow
+            - action: replace
+              regex: (https?)
+              source_labels:
+                - __meta_kubernetes_service_annotation_prometheus_io_scheme
+              target_label: __scheme__
+            - action: replace
+              regex: (.+)
+              source_labels:
+                - __meta_kubernetes_service_annotation_prometheus_io_path
+              target_label: __metrics_path__
+            - action: replace
+              regex: (.+?)(?::\\d+)?;(\\d+)
+              replacement: $1:$2
+              source_labels:
+                - __address__
+                - __meta_kubernetes_service_annotation_prometheus_io_port
+              target_label: __address__
+            - action: labelmap
+              regex: __meta_kubernetes_service_annotation_prometheus_io_param_(.+)
+              replacement: __param_$1
+            - action: labelmap
+              regex: __meta_kubernetes_service_label_(.+)
+            - action: replace
+              source_labels:
+                - __meta_kubernetes_namespace
+              target_label: namespace
+            - action: replace
+              source_labels:
+                - __meta_kubernetes_service_name
+              target_label: service
+            - action: replace
+              source_labels:
+                - __meta_kubernetes_pod_node_name
+              target_label: node
+          scrape_interval: 5m
+          scrape_timeout: 30s
+
+        - job_name: prometheus-pushgateway
+          honor_labels: true
+          kubernetes_sd_configs:
+            - role: service
+          relabel_configs:
+            - action: keep
+              regex: pushgateway
+              source_labels:
+                - __meta_kubernetes_service_annotation_prometheus_io_probe
+
+        - job_name: kubernetes-services
+          honor_labels: true
+          kubernetes_sd_configs:
+            - role: service
+          metrics_path: /probe
+          params:
+            module:
+              - http_2xx
+          relabel_configs:
+            - action: keep
+              regex: true
+              source_labels:
+                - __meta_kubernetes_service_annotation_prometheus_io_probe
+            - source_labels:
+                - __address__
+              target_label: __param_target
+            - replacement: blackbox
+              target_label: __address__
+            - source_labels:
+                - __param_target
+              target_label: instance
+            - action: labelmap
+              regex: __meta_kubernetes_service_label_(.+)
+            - source_labels:
+                - __meta_kubernetes_namespace
+              target_label: namespace
+            - source_labels:
+                - __meta_kubernetes_service_name
+              target_label: service
+
+        - job_name: kubernetes-pods
+          honor_labels: true
+          kubernetes_sd_configs:
+            - role: pod
+          relabel_configs:
+            - action: keep
+              regex: true
+              source_labels:
+                - __meta_kubernetes_pod_annotation_prometheus_io_scrape
+            - action: drop
+              regex: true
+              source_labels:
+                - __meta_kubernetes_pod_annotation_prometheus_io_scrape_slow
+            - action: replace
+              regex: (https?)
+              source_labels:
+                - __meta_kubernetes_pod_annotation_prometheus_io_scheme
+              target_label: __scheme__
+            - action: replace
+              regex: (.+)
+              source_labels:
+                - __meta_kubernetes_pod_annotation_prometheus_io_path
+              target_label: __metrics_path__
+            - action: replace
+              regex: (\\d+);(([A-Fa-f0-9]{1,4}::?){1,7}[A-Fa-f0-9]{1,4})
+              replacement: '[$2]:$1'
+              source_labels:
+                - __meta_kubernetes_pod_annotation_prometheus_io_port
+                - __meta_kubernetes_pod_ip
+              target_label: __address__
+            - action: replace
+              regex: (\\d+);((([0-9]+?)(\\.|$)){4})
+              replacement: $2:$1
+              source_labels:
+                - __meta_kubernetes_pod_annotation_prometheus_io_port
+                - __meta_kubernetes_pod_ip
+              target_label: __address__
+            - action: labelmap
+              regex: __meta_kubernetes_pod_annotation_prometheus_io_param_(.+)
+              replacement: __param_$1
+            - action: labelmap
+              regex: __meta_kubernetes_pod_label_(.+)
+            - action: replace
+              source_labels:
+                - __meta_kubernetes_namespace
+              target_label: namespace
+            - action: replace
+              source_labels:
+                - __meta_kubernetes_pod_name
+              target_label: pod
+            - action: drop
+              regex: Pending|Succeeded|Failed|Completed
+              source_labels:
+                - __meta_kubernetes_pod_phase
+            - action: replace
+              source_labels:
+                - __meta_kubernetes_pod_node_name
+              target_label: node
+
+        - job_name: kubernetes-pods-slow
+          honor_labels: true
+          kubernetes_sd_configs:
+            - role: pod
+          relabel_configs:
+            - action: keep
+              regex: true
+              source_labels:
+                - __meta_kubernetes_pod_annotation_prometheus_io_scrape_slow
+            - action: replace
+              regex: (https?)
+              source_labels:
+                - __meta_kubernetes_pod_annotation_prometheus_io_scheme
+              target_label: __scheme__
+            - action: replace
+              regex: (.+)
+              source_labels:
+                - __meta_kubernetes_pod_annotation_prometheus_io_path
+              target_label: __metrics_path__
+            - action: replace
+              regex: (\\d+);(([A-Fa-f0-9]{1,4}::?){1,7}[A-Fa-f0-9]{1,4})
+              replacement: '[$2]:$1'
+              source_labels:
+                - __meta_kubernetes_pod_annotation_prometheus_io_port
+                - __meta_kubernetes_pod_ip
+              target_label: __address__
+            - action: replace
+              regex: (\\d+);((([0-9]+?)(\\.|$)){4})
+              replacement: $2:$1
+              source_labels:
+                - __meta_kubernetes_pod_annotation_prometheus_io_port
+                - __meta_kubernetes_pod_ip
+              target_label: __address__
+            - action: labelmap
+              regex: __meta_kubernetes_pod_annotation_prometheus_io_param_(.+)
+              replacement: __param_$1
+            - action: labelmap
+              regex: __meta_kubernetes_pod_label_(.+)
+            - action: replace
+              source_labels:
+                - __meta_kubernetes_namespace
+              target_label: namespace
+            - action: replace
+              source_labels:
+                - __meta_kubernetes_pod_name
+              target_label: pod
+            - action: drop
+              regex: Pending|Succeeded|Failed|Completed
+              source_labels:
+                - __meta_kubernetes_pod_phase
+            - action: replace
+              source_labels:
+                - __meta_kubernetes_pod_node_name
+              target_label: node
+          scrape_interval: 5m
+          scrape_timeout: 30s

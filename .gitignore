@@ -1,0 +1,25 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Credentials / secrets
+.env
+.env.*
+!.env.example
+*credentials*.yaml
+*secret*.yaml
+!*secret.example.yaml
+*.pem
+*.key
+*.crt
+*.p12
+*.kubeconfig
+kubeconfig
+
+# Build / temp
+.tmp/
+tmp/
+*.log

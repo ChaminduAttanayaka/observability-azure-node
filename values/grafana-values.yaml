@@ -1,0 +1,90 @@
+admin:
+  existingSecret: grafana-credentials
+  userKey: admin-user
+  passwordKey: admin-password
+
+replicas: 1
+
+ingress:
+  enabled: false
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 3000
+  portName: service
+  annotations: {}
+  labels: {}
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 1Gi
+
+persistence:
+  enabled: true
+  type: pvc
+  accessModes:
+    - ReadWriteOnce
+  size: 10Gi
+  storageClassName: managed-csi
+  finalizers:
+    - kubernetes.io/pvc-protection
+
+rbac:
+  create: true
+  namespaced: false
+  pspEnabled: false
+  pspUseAppArmor: false
+  extraRoleRules: []
+  extraClusterRoleRules: []
+
+serviceAccount:
+  create: true
+  automountServiceAccountToken: true
+
+podLabels: {}
+
+podSecurityContext:
+  runAsUser: 472
+  runAsGroup: 472
+  fsGroup: 472
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 472
+  runAsGroup: 472
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: false
+
+initChownData:
+  enabled: true
+
+sidecar:
+  dashboards:
+    enabled: true
+    searchNamespace: observability
+    label: grafana_dashboard
+    watchMethod: WATCH
+  datasources:
+    enabled: true
+    searchNamespace: observability
+    label: grafana_datasource
+    watchMethod: WATCH
+
+serviceMonitor:
+  enabled: false
+
+grafana.ini:
+  server:
+    domain: ""
+    root_url: "%(protocol)s://%(domain)s/"
+  security:
+    allow_embedding: true
+  users:
+    viewers_can_edit: false
+  auth.anonymous:
+    enabled: false
