@@ -37,12 +37,28 @@ pipeline {
       }
     }
 
+    stage('Create Grafana Secret') {
+      steps {
+        withCredentials([
+          usernamePassword(credentialsId: 'grafana-admin', usernameVariable: 'GRAFANA_ADMIN_USER', passwordVariable: 'GRAFANA_ADMIN_PASSWORD')
+        ]) {
+          sh '''
+            set -eu
+            kubectl create namespace "$OBS_NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+            kubectl create secret generic grafana-credentials \
+              --namespace "$OBS_NAMESPACE" \
+              --from-literal=admin-user="$GRAFANA_ADMIN_USER" \
+              --from-literal=admin-password="$GRAFANA_ADMIN_PASSWORD" \
+              --dry-run=client -o yaml | kubectl apply -f -
+          '''
+        }
+      }
+    }
+
     stage('Deploy Observability') {
       steps {
         sh '''
           set -eu
-          kubectl create namespace "$OBS_NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
-          kubectl apply -f manifests/grafana-secret.example.yaml
 
           helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
           helm repo add grafana https://grafana.github.io/helm-charts

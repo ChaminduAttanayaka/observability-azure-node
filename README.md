@@ -20,6 +20,7 @@ Public-ready Prometheus and Grafana deployment for **Microsoft Azure Kubernetes 
 - Helm 3
 - An existing AKS cluster
 - Jenkins credentials named `azure-client-id`, `azure-client-secret`, `azure-tenant-id`, and `azure-subscription-id`
+- A Jenkins username/password credential named `grafana-admin`. The pipeline creates the `grafana-credentials` Secret from it, so no password is ever committed
 
 ## Deploy manually
 
