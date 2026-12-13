@@ -36,3 +36,14 @@ jobs:
         run: |
           curl -sSL https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz | tar xz kubeconform
           ./kubeconform -strict -summary -ignore-missing-schemas /tmp/grafana.yaml /tmp/prometheus.yaml manifests/
+
+  jenkins-pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: npm-groovy-lint
+        run: npx --yes npm-groovy-lint --failon error Jenkinsfile
