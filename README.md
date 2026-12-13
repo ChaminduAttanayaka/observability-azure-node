@@ -1,6 +1,27 @@
 # Observability on Azure AKS Nodes
 
-Public-ready Prometheus and Grafana deployment for **Microsoft Azure Kubernetes Service (AKS) node-based clusters**.
+Prometheus and Grafana deployment for **Microsoft Azure Kubernetes Service (AKS) node-based clusters**.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    J[Jenkins pipeline] -->|az login service principal| AZ[(Azure / AKS API)]
+    C[[Jenkins credential: grafana-admin]] -->|kubectl create secret| S[[grafana-credentials Secret]]
+    J -->|helm upgrade --install| NS
+    subgraph AKS["Azure AKS cluster"]
+      subgraph NS["Namespace: observability"]
+        P[Prometheus server]
+        G[Grafana] -->|PromQL| P
+      end
+      N[Worker nodes: kubelet and cAdvisor] -->|scrape| P
+      W[Application workloads] -->|/metrics scrape| P
+    end
+    S --> G
+    P --> D1[(Azure Disk managed-csi)]
+    G --> D2[(Azure Disk managed-csi)]
+    U((Engineers)) -->|dashboards and alerts| G
+```
 
 ## Features
 
