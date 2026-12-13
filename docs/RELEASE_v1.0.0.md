@@ -1,4 +1,4 @@
-# v1.0.0 — Initial Public Release
+# v1.0.0: Initial Public Release
 
 Initial public release of **Observability on Azure AKS Nodes**.
 
