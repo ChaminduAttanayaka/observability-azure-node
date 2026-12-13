@@ -48,17 +48,20 @@ serviceAccount:
 
 podLabels: {}
 
-podSecurityContext:
-  runAsUser: 472
-  runAsGroup: 472
-  fsGroup: 472
-
+# Pod-level security context (the Grafana chart uses `securityContext` for the pod)
 securityContext:
   runAsNonRoot: true
   runAsUser: 472
   runAsGroup: 472
+  fsGroup: 472
+
+# Container-level settings
+containerSecurityContext:
   allowPrivilegeEscalation: false
   readOnlyRootFilesystem: false
+  capabilities:
+    drop:
+      - ALL
 
 initChownData:
   enabled: true
