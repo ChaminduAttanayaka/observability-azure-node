@@ -1,5 +1,7 @@
 # Observability on Azure AKS Nodes
 
+[![validate](https://github.com/ChaminduAttanayaka/observability-azure-node/actions/workflows/validate.yml/badge.svg)](https://github.com/ChaminduAttanayaka/observability-azure-node/actions/workflows/validate.yml)
+
 Prometheus and Grafana deployment for **Microsoft Azure Kubernetes Service (AKS) node-based clusters**.
 
 ## Architecture
